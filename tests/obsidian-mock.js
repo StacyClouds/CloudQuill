@@ -1,0 +1,215 @@
+// A small stand-in for Obsidian's API, enough to drive the plugin in a browser.
+// The real API's types are checked separately with tsc against the obsidian package.
+import YAML from 'yaml'
+
+// Obsidian's DOM helpers
+const P = HTMLElement.prototype
+P.createEl = function (tag, o = {}) {
+  const el = document.createElement(tag)
+  if (typeof o === 'string') o = { cls: o }
+  if (o.cls) el.className = Array.isArray(o.cls) ? o.cls.join(' ') : o.cls
+  if (o.text != null) el.textContent = o.text
+  if (o.value != null) el.value = o.value
+  for (const [k, v] of Object.entries(o.attr ?? {})) el.setAttribute(k, v)
+  this.appendChild(el); return el
+}
+P.createDiv = function (o) { return this.createEl('div', o) }
+P.createSpan = function (o) { return this.createEl('span', o) }
+P.empty = function () { this.replaceChildren() }
+P.addClass = function (...c) { this.classList.add(...c) }
+P.setText = function (t) { this.textContent = t }
+P.hide = function () { this.style.display = 'none' }
+
+export const Platform = { isMobile: false, isPhone: false, isDesktop: true }
+export const normalizePath = p => p.replace(/\\/g, '/').replace(/\/+/g, '/').replace(/^\/|\/$/g, '')
+export const setIcon = (el, name) => { el.dataset.icon = name }
+export const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms) }; d.cancel = () => clearTimeout(t); return d }
+export const notices = []
+export class Notice { constructor(m) { this.m = m; notices.push(m) } hide() {} setMessage(m) { this.m = m } }
+
+export class TAbstractFile { constructor(path, parent) { this.path = path; this.name = path.split('/').pop(); this.parent = parent } }
+export class TFolder extends TAbstractFile { children = []; isRoot() { return this.path === '' } }
+export class TFile extends TAbstractFile {
+  constructor(path, parent) {
+    super(path, parent)
+    const dot = this.name.lastIndexOf('.')
+    this.basename = dot > 0 ? this.name.slice(0, dot) : this.name
+    this.extension = dot > 0 ? this.name.slice(dot + 1) : ''
+    this.stat = { mtime: Date.now(), ctime: Date.now(), size: 0 }
+  }
+}
+
+class Events {
+  handlers = {}
+  on(name, fn) { (this.handlers[name] ??= []).push(fn); return { name, fn } }
+  offref(r) { this.handlers[r.name] = (this.handlers[r.name] ?? []).filter(f => f !== r.fn) }
+  trigger(name, ...a) { for (const f of this.handlers[name] ?? []) f(...a) }
+}
+
+class Vault extends Events {
+  root = new TFolder('', null); files = new Map([['', this.root]]); data = new Map()
+  constructor(app) { super(); this.app = app }
+  getAbstractFileByPath(p) { return this.files.get(normalizePath(p)) ?? null }
+  getRoot() { return this.root }
+  getFiles() { return [...this.files.values()].filter(f => f instanceof TFile) }
+  getMarkdownFiles() { return this.getFiles().filter(f => f.extension === 'md') }
+  parentOf(path) { const dir = path.split('/').slice(0, -1).join('/'); const p = this.files.get(dir); if (!(p instanceof TFolder)) throw new Error('No folder ' + dir); return p }
+  async createFolder(path) { path = normalizePath(path); if (this.files.has(path)) throw new Error('Folder already exists.'); const f = new TFolder(path, this.parentOf(path)); f.parent.children.push(f); this.files.set(path, f); this.trigger('create', f); return f }
+  put(path, value) {
+    path = normalizePath(path); if (this.files.has(path)) throw new Error('File already exists.')
+    const f = new TFile(path, this.parentOf(path)); f.parent.children.push(f); this.files.set(path, f); this.data.set(path, value)
+    f.stat.size = value.length ?? value.byteLength; this.trigger('create', f); this.app.metadataCache.update(f); return f
+  }
+  async create(path, text) { return this.put(path, text) }
+  async createBinary(path, data) { return this.put(path, new Uint8Array(data).slice()) }
+  async read(f) { return this.data.get(f.path) }
+  async cachedRead(f) { return this.data.get(f.path) }
+  async readBinary(f) { const d = this.data.get(f.path); return (typeof d === 'string' ? new TextEncoder().encode(d) : d).slice().buffer }
+  set(f, value) { this.data.set(f.path, value); f.stat = { ...f.stat, mtime: f.stat.mtime + 1, size: value.length ?? value.byteLength }; this.trigger('modify', f); this.app.metadataCache.update(f) }
+  async modify(f, text) { this.set(f, text) }
+  async modifyBinary(f, data) { this.set(f, new Uint8Array(data).slice()) }
+  getResourcePath(f) {
+    const d = this.data.get(f.path); const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }[f.extension] ?? 'application/octet-stream'
+    return URL.createObjectURL(new Blob([d], { type: mime }))
+  }
+}
+
+const FM = /^---\r?\n([\s\S]*?)\r?\n---[ \t]*(?:\r?\n|$)/
+class MetadataCache extends Events {
+  caches = new Map(); resolvedLinks = {}
+  constructor(app) { super(); this.app = app }
+  getFileCache(f) { return this.caches.get(f.path) ?? null }
+  getFirstLinkpathDest(link, from) {
+    const l = link.toLowerCase(), files = this.app.vault.getFiles()
+    return files.find(f => f.path.toLowerCase() === l || f.path.toLowerCase() === l + '.md')
+      ?? files.find(f => (f.extension === 'md' ? f.basename : f.name).toLowerCase() === l.split('/').pop()) ?? null
+  }
+  update(f) {
+    if (f.extension !== 'md') return
+    const text = this.app.vault.data.get(f.path), m = FM.exec(text)
+    this.caches.set(f.path, { frontmatter: m ? YAML.parse(m[1]) ?? {} : undefined })
+    clearTimeout(this.t); this.t = setTimeout(() => this.resolveAll(), 30)
+  }
+  resolveAll() {
+    this.resolvedLinks = {}
+    for (const f of this.app.vault.getMarkdownFiles()) {
+      const links = (this.resolvedLinks[f.path] = {})
+      for (const [, target] of this.app.vault.data.get(f.path).matchAll(/\[\[([^\]|#]+)/g)) {
+        const t = this.getFirstLinkpathDest(target.trim(), f.path); if (t) links[t.path] = (links[t.path] ?? 0) + 1
+      }
+    }
+    this.trigger('resolved')
+  }
+}
+
+class FileManager {
+  constructor(app) { this.app = app }
+  async processFrontMatter(f, fn) {
+    const text = this.app.vault.data.get(f.path), m = FM.exec(text)
+    const fm = m ? YAML.parse(m[1]) ?? {} : {}
+    fn(fm)
+    await this.app.vault.modify(f, `---\n${YAML.stringify(fm)}---\n${m ? text.slice(m[0].length) : text}`)
+  }
+}
+
+export class WorkspaceLeaf {
+  view = null
+  constructor(ws, where) { this.ws = ws; this.where = where }
+  async setViewState({ type, state }) {
+    const host = document.getElementById(this.where)
+    this.view?.onClose?.()
+    host.replaceChildren()
+    this.view = this.ws.app.views[type](this)
+    host.append(this.view.containerEl)
+    await this.view.onOpen(); await this.view.setState(state ?? {}, {})
+  }
+  async openFile(f) { this.ws.opened.push({ path: f.path, where: this.where }) }
+}
+
+class Workspace extends Events {
+  opened = []; leaves = []
+  constructor(app) { super(); this.app = app }
+  getLeavesOfType(t) { return this.leaves.filter(l => l.view?.getViewType() === t) }
+  getRightLeaf() { const l = new WorkspaceLeaf(this, 'right'); this.leaves.push(l); return l }
+  getLeaf(kind) { if (kind === 'tab') { const l = new WorkspaceLeaf(this, 'main'); this.leaves.push(l); return l } return new WorkspaceLeaf(this, 'editor') }
+  async revealLeaf() {}
+  requestSaveLayout() {}
+}
+
+export class App {
+  views = {}
+  constructor() { this.vault = new Vault(this); this.metadataCache = new MetadataCache(this); this.fileManager = new FileManager(this); this.workspace = new Workspace(this) }
+}
+
+class Component {
+  registered = []
+  registerEvent(r) { this.registered.push(r) }
+  register(fn) { this.registered.push(fn) }
+}
+
+export class Plugin extends Component {
+  constructor(app, manifest) { super(); this.app = app; this.manifest = manifest; this.commands = {} }
+  addCommand(c) { this.commands[c.id] = c; return c }
+  registerView(type, make) { this.app.views[type] = make }
+  addRibbonIcon(icon, title, fn) { const b = document.getElementById('ribbon').createEl('button', { text: title }); b.onclick = fn; return b }
+  addSettingTab(t) { this.settingTab = t }
+  async loadData() { return this.saved }
+  async saveData(d) { this.saved = d }
+}
+
+export class ItemView extends Component {
+  constructor(leaf) {
+    super(); this.leaf = leaf; this.app = leaf.ws.app
+    this.containerEl = document.createElement('div'); this.containerEl.className = 'workspace-leaf-content'
+    this.containerEl.createDiv({ cls: 'view-header' })
+    this.contentEl = this.containerEl.createDiv({ cls: 'view-content' })
+  }
+  async setState() {}
+}
+
+export class Modal {
+  constructor(app) {
+    this.app = app; this.modalEl = document.createElement('div'); this.modalEl.className = 'modal'
+    this.modalEl.setAttribute('role', 'dialog')
+    this.titleEl = this.modalEl.createDiv({ cls: 'modal-title' }); this.contentEl = this.modalEl.createDiv({ cls: 'modal-content' })
+  }
+  open() { document.body.append(this.modalEl); this.onOpen?.() }
+  close() { this.onClose?.(); this.modalEl.remove() }
+}
+
+export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement('div') } }
+
+export class Setting {
+  constructor(el) { this.settingEl = el.createDiv({ cls: 'setting-item' }); this.nameEl = this.settingEl.createDiv(); this.controlEl = this.settingEl.createDiv() }
+  setName(n) { this.nameEl.textContent = n; return this }
+  setDesc(d) { this.descEl = d; return this }
+  addText(fn) {
+    const label = this.nameEl.textContent, inputEl = this.controlEl.createEl('input', { attr: { type: 'text', 'aria-label': label } })
+    const t = { inputEl, onChange(f) { inputEl.oninput = () => f(inputEl.value); return t }, setValue(v) { inputEl.value = v; return t } }
+    fn(t); return this
+  }
+  addButton(fn) {
+    const el = this.controlEl.createEl('button'), b = { buttonEl: el, setButtonText(x) { el.textContent = x; return b }, setCta() { el.classList.add('mod-cta'); return b }, onClick(f) { el.onclick = f; return b } }
+    fn(b); return this
+  }
+  addDropdown(fn) {
+    const el = this.controlEl.createEl('select'), d = { addOption(v, t) { el.createEl('option', { value: v, text: t }); return d }, setValue(v) { el.value = v; return d }, onChange(f) { el.onchange = () => f(el.value); return d } }
+    fn(d); return this
+  }
+  addToggle(fn) {
+    const el = this.controlEl.createEl('input', { attr: { type: 'checkbox' } }), t = { setValue(v) { el.checked = v; return t }, onChange(f) { el.onchange = () => f(el.checked); return t } }
+    fn(t); return this
+  }
+}
+// Obsidian's global helper for a detached element
+window.createEl = (tag, o) => { const holder = document.createElement('div'); const el = holder.createEl(tag, o); el.remove(); return el }
+
+// Obsidian hands plugins its own Mermaid. Here it's the npm package, set to a dark theme as Obsidian
+// would be in dark mode, to check that exports still come out light.
+let mermaidReady
+export async function loadMermaid() {
+  const m = (await import('mermaid')).default
+  if (!mermaidReady) { m.initialize({ startOnLoad: false, theme: 'dark' }); mermaidReady = true }
+  return m
+}
+export async function loadMathJax() {}

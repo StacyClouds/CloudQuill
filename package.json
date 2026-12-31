@@ -1,0 +1,32 @@
+{
+  "name": "cloudquill",
+  "version": "0.7.0",
+  "private": true,
+  "description": "Plan and write a book: chapters, story arc, a cross-referenced wiki shared across a series, notes and artwork, with EPUB and PDF export on every device.",
+  "author": "Stacy Cashmore (https://stacy-clouds.net)",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc -p .",
+    "build:test": "node scripts/build-test.mjs",
+    "test": "npm run typecheck && npm run build && npm run build:test && node tests/ui.test.mjs && node tests/testvault.test.mjs tests/vault && node tests/nonfiction.check.mjs && node tests/technical.check.mjs && node tests/diagrams.check.mjs",
+    "version:bump": "node scripts/bump.mjs"
+  },
+  "devDependencies": {
+    "@mathjax/mathjax-tex-font": "^4.1.3",
+    "@mathjax/src": "^4.1.3",
+    "@types/pdfmake": "^0.3.6",
+    "esbuild": "^0.28.2",
+    "highlight.js": "^11.13.0",
+    "jszip": "^3.10.2",
+    "marked": "^18.4.5",
+    "mermaid": "^11.17.2",
+    "obsidian": "^1.16.0",
+    "pdfmake": "^0.3.16",
+    "playwright": "1.66",
+    "pptxgenjs": "^4.0.1",
+    "typescript": "^7.1.2",
+    "yaml": "^2.9.1"
+  }
+}
