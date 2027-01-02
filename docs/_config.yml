@@ -5,7 +5,6 @@ title: Cloudquill
 description: Plan and write a book in Obsidian, on every device.
 author: Stacy Cashmore
 url: ""
-baseurl: ""
 theme: minima
 minima:
   social_links:

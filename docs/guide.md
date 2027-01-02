@@ -14,7 +14,7 @@ Choose **New book or talk** and pick a **Type**:
 - **Non-fiction** and **Technical**: chapters and an outline of parts.
 - **Talk**: slides instead of chapters. See [Talks](talks.md).
 
-Give it a name and an author. Leave **Series** empty for a standalone book. Cloudquill makes a folder for it:
+Give it a name and an author. Leave **Series** empty for a standalone book. Cloudquill makes a folder for it (a talk's main note is `Talk.md`):
 
 ```
 My Book/
@@ -28,6 +28,10 @@ My Book/
 ```
 
 These are ordinary notes and folders. You can edit, move and link them like any other.
+
+Picked the wrong type? On the **Overview**, choose **Change type**. Your files stay where they are.
+
+To get rid of a project, choose **Remove**. Cloudquill asks first, then moves its folder to the trash.
 
 ## Overview
 

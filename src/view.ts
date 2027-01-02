@@ -1,6 +1,6 @@
 import { ItemView, Modal, Notice, Platform, Setting, TFile, debounce, setIcon, type App, type ViewStateResult, type WorkspaceLeaf } from 'obsidian'
 import {
-  addImage, appearsAcross, countWords, findSeries, wikiScope, createBook, createItem, crossRefs, findBooks, frontmatter, items, linkTarget, move, setCover, wikiType,
+  addImage, appearsAcross, countWords, findSeries, wikiScope, createBook, createItem, crossRefs, changeType, removeBook, fileCount, findBooks, frontmatter, items, linkTarget, move, setCover, wikiType,
   ORDERED, WIKI_TYPES, PROJECT_TYPES, sectionsFor, type Area, type Book, type ProjectType, type Section,
 } from './book'
 import { exportBook, exportTalk } from './exporting'
@@ -65,11 +65,17 @@ export class BookView extends ItemView {
     const book = this.book()
     el.empty()
     if (!book) return this.renderWelcome(el)
-    this.bookPath = book.file.path
+    // A new book's properties are read a moment after it is made, so keep asking for it until then.
+    if (!this.app.vault.getAbstractFileByPath(this.bookPath)) this.bookPath = book.file.path
+    this.button(el, 'New book or talk', 'plus', () => this.plugin.newBook()).addClass('cloudquill-new')
 
     const books = findBooks(this.app)
     if (books.length > 1) {
-      const pick = el.createEl('select', { cls: 'dropdown cloudquill-pick', attr: { 'aria-label': 'Book' } })
+      const picker = el.createEl('label', { cls: 'cloudquill-picker' })
+      picker.createSpan({ cls: 'cloudquill-muted', text: 'Book or talk' })
+      const field = picker.createDiv({ cls: 'cloudquill-field' })
+      const pick = field.createEl('select', { cls: 'cloudquill-pick' })
+      setIcon(field.createSpan({ cls: 'cloudquill-arrow' }), 'chevron-down')
       for (const b of books) pick.createEl('option', { text: b.series ? `${b.series.title}${b.number ? ` ${b.number}` : ''}: ${b.title}` : b.title, value: b.file.path }).selected = b.file.path === book.file.path
       pick.onchange = () => { this.bookPath = pick.value; void this.render() }
     }
@@ -135,9 +141,10 @@ export class BookView extends ItemView {
     stat(String(sections.size), sections.size === 1 ? 'section' : 'sections')
     this.progress(el, minutes, book.target, 'minutes', 'Planned time against the slot')
     const actions = el.createDiv({ cls: 'cloudquill-actions' })
-    this.button(actions, 'Edit abstract', 'pencil', () => this.open(book.file))
+    this.button(actions, 'Edit abstract', 'pencil', () => this.openNote(book.file))
     this.button(actions, 'Export PowerPoint', 'presentation', () => this.export(book, 'pptx'))
     this.button(actions, 'Export HTML slides', 'globe', () => this.export(book, 'html'))
+    this.manage(el, book)
   }
 
   private async renderOverview(el: HTMLElement, book: Book) {
@@ -155,9 +162,21 @@ export class BookView extends ItemView {
     if (status.size) el.createDiv({ cls: 'cloudquill-muted', text: [...status].map(([s, n]) => `${n} ${s}`).join(' · ') })
 
     const actions = el.createDiv({ cls: 'cloudquill-actions' })
-    this.button(actions, book.type === 'fiction' ? 'Edit premise and synopsis' : 'Edit purpose and outline', 'pencil', () => this.open(book.file))
+    this.button(actions, book.type === 'fiction' ? 'Edit premise and synopsis' : 'Edit purpose and outline', 'pencil', () => this.openNote(book.file))
     this.button(actions, 'Export EPUB', 'book', () => this.export(book, 'epub'))
     this.button(actions, 'Export PDF', 'file-down', () => this.export(book, 'pdf'))
+    this.manage(el, book)
+  }
+
+  /** Changes to the project itself, kept apart from the everyday actions. */
+  private manage(el: HTMLElement, book: Book) {
+    const actions = el.createDiv({ cls: 'cloudquill-actions cloudquill-manage' })
+    this.button(actions, 'Change type', 'shapes', () => new TypeModal(this.app, book.type, async type => {
+      await changeType(this.app, book, type)
+      this.bookPath = book.file.path // the main note may have been renamed
+      await this.render()
+    }).open())
+    this.button(actions, 'Remove', 'trash-2', () => new RemoveModal(this.app, book, fileCount(this.app, book), () => removeBook(this.app, book)).open())
   }
 
   private async renderList(el: HTMLElement, book: Book, section: Section) {
@@ -167,7 +186,7 @@ export class BookView extends ItemView {
     this.button(top, `New ${SINGULAR[section]}`, 'plus', () => new NameModal(this.app, `New ${SINGULAR[section]}`, async name => {
       const file = await createItem(this.app, book, section, name)
       this.tab = section
-      this.open(file)
+      this.openNote(file)
     }).open(), true)
     if (!list.length) { el.createEl('p', { cls: 'cloudquill-muted', text: `No ${section === 'arc' ? 'beats' : section} yet.` }); return }
 
@@ -195,7 +214,7 @@ export class BookView extends ItemView {
       if (ORDERED.includes(section)) main.createSpan({ cls: 'cloudquill-num', text: String(n + 1) })
       const text = main.createDiv({ cls: 'cloudquill-text' })
       text.createDiv({ cls: 'cloudquill-title', text: file.basename })
-      main.onclick = () => this.open(file)
+      main.onclick = () => this.openNote(file)
       const meta: string[] = []
       if (section === 'chapters') {
         const w = await this.wordsIn(file); total += w
@@ -234,7 +253,7 @@ export class BookView extends ItemView {
     const types = [...new Set([...WIKI_TYPES, ...this.plugin.extraWikiTypes(), ...entries.map(e => wikiType(this.app, e))])]
     const top = el.createDiv({ cls: 'cloudquill-actions' })
     this.button(top, 'New entry', 'plus', () => new EntryModal(this.app, types, this.wikiFilter === 'all' ? 'person' : this.wikiFilter, book.series?.title, async (name, type, scope) => {
-      this.open(await createItem(this.app, book, 'wiki', name, type, scope))
+      this.openNote(await createItem(this.app, book, 'wiki', name, type, scope))
     }).open(), true)
     if (!entries.length) {
       el.createEl('p', { cls: 'cloudquill-muted', text: 'No entries yet. Make one for each person, place, event, technology or source, then link them with [[Name]] from chapters, notes and other entries.' })
@@ -262,7 +281,7 @@ export class BookView extends ItemView {
       title.createSpan({ cls: 'cloudquill-type', text: type })
       const scope = wikiScope(book, file)
       if (book.series) title.createSpan({ cls: `cloudquill-type cloudquill-scope-${scope}`, text: scope === 'series' ? 'series' : 'this book' })
-      main.onclick = () => this.open(file)
+      main.onclick = () => this.openNote(file)
       const refs = crossRefs(this.app, book, file).mentionedIn
       const across = appearsAcross(this.app, book, file)
       const where = across.map(a => a.book === book || a.book.file.path === book.file.path
@@ -314,7 +333,7 @@ export class BookView extends ItemView {
         for (const f of files) {
           const other = area === 'otherBooks' ? findBooks(this.app).find(x => f.path.startsWith(x.folder + '/')) : undefined
           const b = row.createEl('button', { cls: 'cloudquill-chip', text: area === 'wiki' ? `${f.basename} (${wikiType(this.app, f)})` : other ? `${other.title}: ${f.basename}` : f.basename })
-          b.onclick = () => this.open(f)
+          b.onclick = () => this.openNote(f)
         }
       }
     }
@@ -337,7 +356,7 @@ export class BookView extends ItemView {
       const card = grid.createDiv({ cls: 'cloudquill-card' })
       const open = card.createEl('button', { cls: 'cloudquill-thumb', attr: { 'aria-label': `Open ${img.name}` } })
       open.createEl('img', { attr: { src: this.app.vault.getResourcePath(img), alt: '', loading: 'lazy' } })
-      open.onclick = () => this.open(img)
+      open.onclick = () => this.openNote(img)
       card.createDiv({ cls: 'cloudquill-caption', text: img.basename })
       const isCover = cover?.path === img.path
       const b = card.createEl('button', { text: isCover ? 'Cover' : 'Use as cover', attr: { 'aria-pressed': String(isCover) } })
@@ -363,7 +382,7 @@ export class BookView extends ItemView {
     } finally { this.busy = false }
   }
 
-  private open(file: TFile) {
+  private openNote(file: TFile) {
     // On a phone this view fills the screen, so open notes in their own tab.
     void this.app.workspace.getLeaf(Platform.isMobile ? 'tab' : false).openFile(file)
   }
@@ -428,6 +447,39 @@ class EntryModal extends Modal {
       d.setValue(scope).onChange(v => { scope = v as 'series' | 'book' })
     })
     new Setting(this.contentEl).addButton(b => b.setButtonText('Create').setCta().onClick(submit))
+  }
+  onClose() { this.contentEl.empty() }
+}
+
+class TypeModal extends Modal {
+  constructor(app: App, private type: ProjectType, private done: (type: ProjectType) => Promise<unknown>) { super(app) }
+  onOpen() {
+    this.titleEl.setText('Change type')
+    let type = this.type
+    this.contentEl.createEl('p', { text: 'Your files stay where they are. A talk shows slides instead of chapters and an arc, so those are hidden, not deleted.' })
+    new Setting(this.contentEl).setName('Type').addDropdown(d => {
+      for (const [k, label] of Object.entries(PROJECT_TYPES)) d.addOption(k, label)
+      d.setValue(type).onChange(x => { type = x as ProjectType })
+    })
+    new Setting(this.contentEl).addButton(b => b.setButtonText('Change').setCta().onClick(async () => {
+      try { if (type !== this.type) await this.done(type); this.close() }
+      catch (e) { new Notice(e instanceof Error ? e.message : String(e)) }
+    }))
+  }
+  onClose() { this.contentEl.empty() }
+}
+
+class RemoveModal extends Modal {
+  constructor(app: App, private book: Book, private files: number, private done: () => Promise<unknown>) { super(app) }
+  onOpen() {
+    this.titleEl.setText(`Remove “${this.book.title}”?`)
+    this.contentEl.createEl('p', { text: `The folder “${this.book.folder || '/'}” and everything in it (${count(this.files, ['file', 'files'])}, including exports) goes to the trash.` })
+    new Setting(this.contentEl)
+      .addButton(b => b.setButtonText('Cancel').onClick(() => this.close()))
+      .addButton(b => b.setButtonText('Move to trash').setWarning().onClick(async () => {
+        try { await this.done(); this.close() }
+        catch (e) { new Notice(e instanceof Error ? e.message : String(e), 8000) }
+      }))
   }
   onClose() { this.contentEl.empty() }
 }

@@ -2,8 +2,12 @@
 .cloudquill button { display: inline-flex; align-items: center; gap: var(--size-2-2); min-height: 36px; }
 .is-mobile .cloudquill button, .is-mobile .cloudquill select { min-height: 44px; }
 .cloudquill button svg { width: var(--icon-s); height: var(--icon-s); }
-.cloudquill-pick { width: 100%; margin-bottom: var(--size-4-2); }
-.cloudquill-tabs { display: flex; gap: var(--size-2-2); overflow-x: auto; padding-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); scrollbar-width: none; }
+.cloudquill .cloudquill-new { margin-bottom: var(--size-4-2); }
+.cloudquill-picker { display: block; margin-bottom: var(--size-4-2); }
+.cloudquill-field { position: relative; }
+.cloudquill select.cloudquill-pick { appearance: none; -webkit-appearance: none; width: 100%; min-height: 36px; padding: 0 var(--size-4-8) 0 var(--size-4-2); background: var(--background-modifier-form-field); border: 1px solid var(--background-modifier-border); border-radius: var(--radius-s); box-shadow: none; text-overflow: ellipsis; }
+.cloudquill-arrow { position: absolute; right: var(--size-4-2); top: 50%; transform: translateY(-50%); display: flex; pointer-events: none; }
+.cloudquill-tabs { display: flex; flex-wrap: wrap; gap: var(--size-2-2); padding-bottom: var(--size-4-2); border-bottom: 1px solid var(--background-modifier-border); }
 .cloudquill-tabs button { flex: none; background: transparent; box-shadow: none; color: var(--text-muted); border-radius: var(--radius-m); }
 .cloudquill-tabs button[aria-selected=true] { background: var(--interactive-accent); color: var(--text-on-accent); }
 .cloudquill-body { padding-top: var(--size-4-3); }

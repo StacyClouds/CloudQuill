@@ -69,6 +69,49 @@ async function run(mobile) {
     assert.equal(await page.evaluate(() => app.vault.getAbstractFileByPath('The Lighthouse Keeper/Chapters')?.constructor.name), 'TFolder')
   })
 
+  await step(`${label}: another project can be started from the view`, async () => {
+    const add = await view.getByRole('button', { name: 'New book or talk' }).boundingBox(), tabs = await view.getByRole('tablist').boundingBox()
+    assert.ok(tabs.y - (add.y + add.height) >= 6, 'the button runs into what is below it')
+    await view.getByRole('button', { name: 'New book or talk' }).click({ timeout: 3000 })
+    await page.getByRole('dialog').getByLabel('Series').waitFor()
+    await page.evaluate(() => document.querySelector('.modal').remove())
+  })
+
+  const dialog = page.getByRole('dialog')
+  await step(`${label}: a project made as the wrong type can be changed`, async () => {
+    await page.evaluate(() => plugin.newBook())
+    await dialog.getByLabel('Name').fill('Oops'); await dialog.getByRole('button', { name: 'Create' }).click()
+    await view.getByRole('heading', { name: 'Oops' }).waitFor()
+    await page.evaluate(() => app.vault.create('Oops/Chapters/Keep me.md', 'words'))
+    await view.getByRole('button', { name: 'Change type' }).click({ timeout: 3000 })
+    await dialog.locator('select').selectOption('talk'); await dialog.getByRole('button', { name: 'Change' }).click()
+    await view.getByRole('tab', { name: 'Slides' }).waitFor({ timeout: 3000 })
+    const v = await vault()
+    assert.match(v['Oops/Talk.md'] ?? '', /type: talk/); assert.match(v['Oops/Talk.md'], /target: 30\b/); assert.ok(!v['Oops/Book.md'])
+    assert.equal(v['Oops/Chapters/Keep me.md'], 'words')
+  })
+
+  await step(`${label}: a project can be removed, after confirming`, async () => {
+    const remove = () => view.getByRole('button', { name: 'Remove' }).click({ timeout: 3000 })
+    await remove(); await dialog.getByRole('button', { name: 'Cancel' }).click()
+    assert.ok((await vault())['Oops/Talk.md'], 'cancel removed the project')
+    await remove(); await dialog.getByText('Oops', { exact: false }).first().waitFor()
+    await dialog.getByRole('button', { name: 'Move to trash' }).click()
+    await view.getByRole('heading', { name: 'The Lighthouse Keeper' }).waitFor({ timeout: 3000 })
+    const paths = await page.evaluate(() => [...app.vault.files.keys()])
+    assert.deepEqual(paths.filter(p => p.startsWith('Oops')), [])
+
+    // A Book.md at the top of the vault would take everything with it.
+    await page.evaluate(() => app.vault.create('Book.md', '---\nkind: book\ntitle: Root\n---\n').then(() => plugin.openView('Book.md')))
+    await remove(); await dialog.getByRole('button', { name: 'Move to trash' }).click(); await sleep(300)
+    const left = await vault()
+    assert.ok(left['Book.md'] && left['The Lighthouse Keeper/Book.md'], 'the vault was removed')
+    assert.ok(await page.evaluate(() => notices.some(n => n.startsWith('Not removed'))))
+    await dialog.getByRole('button', { name: 'Cancel' }).click()
+    await page.evaluate(() => app.vault.trash(app.vault.getAbstractFileByPath('Book.md')).then(() => plugin.openView('The Lighthouse Keeper/Book.md')))
+    await view.getByRole('heading', { name: 'The Lighthouse Keeper' }).waitFor()
+  })
+
   await step(`${label}: chapters can be added, written, reordered and given a status`, async () => {
     await tab('Chapters')
     for (const name of ['Arrival', 'The Storm', 'Morning']) await create('New chapter', name)
@@ -188,8 +231,26 @@ async function run(mobile) {
     assert.match(v['Tides/Series.md'], /kind: series/)
     assert.match(v['Tides/Book One/Book.md'], /number: 1/); assert.match(v['Tides/Book Two/Book.md'], /number: 2/)
     const pick = view.locator('select.cloudquill-pick')
+    // Obsidian reads a new file's properties a moment after it is created.
+    await page.evaluate(() => {
+      const path = 'Tides/Book One/Book.md', cache = app.metadataCache.caches.get(path)
+      app.metadataCache.caches.delete(path)
+      return plugin.openView(path).then(() => { app.metadataCache.caches.set(path, cache); app.metadataCache.trigger('resolved') })
+    })
+    await view.getByText('Book 1 of Tides').waitFor({ timeout: 3000 })
+    await pick.selectOption({ label: 'Tides 2: Book Two' })
     assert.deepEqual(await pick.locator('option').allTextContents(), ['The Lighthouse Keeper', 'Tides 1: Book One', 'Tides 2: Book Two'])
     await view.getByText('Book 2 of Tides').waitFor()
+    const outside = await view.evaluate(el => {
+      el.style.width = '240px'
+      const row = el.querySelector('[role=tablist]').getBoundingClientRect()
+      const out = [...el.querySelectorAll('[role=tab]')].filter(b => b.getBoundingClientRect().right > row.right + 1).map(b => b.textContent)
+      el.style.width = ''
+      return out
+    })
+    assert.deepEqual(outside, [], 'tabs out of sight in a narrow side bar')
+    await view.getByText('Book or talk', { exact: true }).waitFor({ timeout: 3000 })
+    assert.equal(await view.locator('.cloudquill-picker [data-icon="chevron-down"]').count(), 1, 'the picker has no arrow')
     await pick.selectOption({ label: 'Tides 1: Book One' }); await view.getByText('Book 1 of Tides').waitFor()
     await tab('Wiki')
     for (const [name, scope] of [['Mira Vos', 'series'], ['Harbour master', 'book']]) {
@@ -223,7 +284,7 @@ async function run(mobile) {
     await d.locator('select').first().selectOption('talk')
     await d.getByLabel('Name').fill('Lighthouse talk'); await d.getByLabel('Author').fill('Stacy Cashmore')
     await d.getByRole('button', { name: 'Create' }).click(); await d.waitFor({ state: 'detached' }); await sleep(500)
-    assert.match((await vault())['Lighthouse talk/Book.md'], /type: talk/)
+    assert.match((await vault())['Lighthouse talk/Talk.md'], /type: talk/)
     assert.deepEqual(await view.getByRole('tab').allTextContents(), ['Overview', 'Slides', 'Wiki', 'Notes', 'Artwork'])
     await tab('Slides')
     for (const name of ['Welcome', 'How a light works', 'When it fails']) await create('New slide', name)
@@ -232,7 +293,7 @@ async function run(mobile) {
     await view.locator('input[type=file]').setInputFiles([new URL('./fixtures/lighthouse.jpg', import.meta.url).pathname, new URL('./fixtures/map.png', import.meta.url).pathname]); await sleep(700)
     await page.evaluate(async () => {
       const set = (p, t) => app.vault.modify(app.vault.getAbstractFileByPath(p), t)
-      await set('Lighthouse talk/Book.md', '---\nkind: book\ntype: talk\ntitle: "Lighthouse talk"\nauthor: "Stacy Cashmore"\nevent: "Writers Day"\ndate: 2027-03-01\ntarget: 10\n---\n')
+      await set('Lighthouse talk/Talk.md', '---\nkind: book\ntype: talk\ntitle: "Lighthouse talk"\nauthor: "Stacy Cashmore"\nevent: "Writers Day"\ndate: 2027-03-01\ntarget: 10\n---\n')
       await set('Lighthouse talk/Slides/Welcome.md', '---\norder: 1\nsection: Opening\nimage: "[[lighthouse.jpg]]"\nminutes: 2\n---\n# Keeping the light\n\nStacy Cashmore · Writers Day\n\n## Notes\nSay hello. %%private reminder%%\n')
       await set('Lighthouse talk/Slides/How a light works.md', '---\norder: 2\nsection: The engine\nlayout: image-left\nimage: "[[map.png]]"\nminutes: 3\n---\n# How a light works\n\n- A **clockwork** drive\n- Wound every *four* hours\n  - by hand\n- Lens turns every 8 seconds\n\n## Notes\nPoint at the map. Mention the 1879 storm.\n')
       await set('Lighthouse talk/Slides/When it fails.md', '---\norder: 3\nsection: The engine\nminutes: 4\n---\n# When it fails\n\n1. The spring snaps\n2. The light stands still\n\n> Ships cannot tell it from a house lamp.\n\n## Speaker notes\nPause here.\n')

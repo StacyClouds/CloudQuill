@@ -10,7 +10,7 @@
     "build": "node esbuild.mjs",
     "typecheck": "tsc -p .",
     "build:test": "node scripts/build-test.mjs",
-    "test": "npm run typecheck && npm run build && npm run build:test && node tests/ui.test.mjs && node tests/testvault.test.mjs tests/vault && node tests/nonfiction.check.mjs && node tests/technical.check.mjs && node tests/diagrams.check.mjs",
+    "test": "npm run typecheck && npm run build && npm run build:test && node tests/ui.test.mjs && node tests/testvault.test.mjs tests/vault && node tests/nonfiction.check.mjs && node tests/technical.check.mjs && node tests/diagrams.check.mjs && node tests/repo.check.mjs",
     "version:bump": "node scripts/bump.mjs"
   },
   "devDependencies": {
@@ -28,5 +28,9 @@
     "pptxgenjs": "^4.0.1",
     "typescript": "^7.1.2",
     "yaml": "^2.9.1"
+  },
+  "overrides": {
+    "image-size": "^2.0.3",
+    "katex": "^0.18.2"
   }
 }

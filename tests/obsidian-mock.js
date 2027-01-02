@@ -68,6 +68,10 @@ class Vault extends Events {
   set(f, value) { this.data.set(f.path, value); f.stat = { ...f.stat, mtime: f.stat.mtime + 1, size: value.length ?? value.byteLength }; this.trigger('modify', f); this.app.metadataCache.update(f) }
   async modify(f, text) { this.set(f, text) }
   async modifyBinary(f, data) { this.set(f, new Uint8Array(data).slice()) }
+  async trash(f) {
+    for (const c of [...(f.children ?? [])]) await this.trash(c)
+    f.parent.children.splice(f.parent.children.indexOf(f), 1); this.files.delete(f.path); this.data.delete(f.path); this.app.metadataCache.caches.delete(f.path); this.trigger("delete", f)
+  }
   getResourcePath(f) {
     const d = this.data.get(f.path); const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg' }[f.extension] ?? 'application/octet-stream'
     return URL.createObjectURL(new Blob([d], { type: mime }))
@@ -104,6 +108,12 @@ class MetadataCache extends Events {
 
 class FileManager {
   constructor(app) { this.app = app }
+  async renameFile(f, path) {
+    const { vault, metadataCache } = this.app, old = f.path, data = vault.data.get(old), cache = metadataCache.caches.get(old)
+    vault.files.delete(old); vault.data.delete(old); metadataCache.caches.delete(old)
+    Object.assign(f, { path, name: path.split('/').pop(), basename: path.split('/').pop().replace(/\.[^.]+$/, '') })
+    vault.files.set(path, f); vault.data.set(path, data); metadataCache.caches.set(path, cache); vault.trigger('rename', f, old)
+  }
   async processFrontMatter(f, fn) {
     const text = this.app.vault.data.get(f.path), m = FM.exec(text)
     const fm = m ? YAML.parse(m[1]) ?? {} : {}
@@ -120,8 +130,8 @@ export class WorkspaceLeaf {
     this.view?.onClose?.()
     host.replaceChildren()
     this.view = this.ws.app.views[type](this)
-    host.append(this.view.containerEl)
-    await this.view.onOpen(); await this.view.setState(state ?? {}, {})
+    await this.view.open(host)
+    await this.view.setState(state ?? {}, {})
   }
   async openFile(f) { this.ws.opened.push({ path: f.path, where: this.where }) }
 }
@@ -165,6 +175,8 @@ export class ItemView extends Component {
     this.contentEl = this.containerEl.createDiv({ cls: 'view-content' })
   }
   async setState() {}
+  // Obsidian puts a view on screen with this. It is not in the published types.
+  async open(parent) { parent.append(this.containerEl); await this.onOpen() }
 }
 
 export class Modal {
@@ -189,7 +201,7 @@ export class Setting {
     fn(t); return this
   }
   addButton(fn) {
-    const el = this.controlEl.createEl('button'), b = { buttonEl: el, setButtonText(x) { el.textContent = x; return b }, setCta() { el.classList.add('mod-cta'); return b }, onClick(f) { el.onclick = f; return b } }
+    const el = this.controlEl.createEl('button'), b = { buttonEl: el, setButtonText(x) { el.textContent = x; return b }, setCta() { el.classList.add('mod-cta'); return b }, setWarning() { el.classList.add("mod-warning"); return b }, onClick(f) { el.onclick = f; return b } }
     fn(b); return this
   }
   addDropdown(fn) {

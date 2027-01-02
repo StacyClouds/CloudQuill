@@ -48,7 +48,7 @@ Point at the shipping lane on the map.
 
 ## Sections and timing
 
-Slides are grouped by `section` in the **Slides** tab. Give each slide its `minutes`, and the overview adds them up against the slot length you set as `target` in `Book.md`.
+Slides are grouped by `section` in the **Slides** tab. Give each slide its `minutes`, and the overview adds them up against the slot length you set as `target` in `Talk.md`.
 
 ## Export
 
