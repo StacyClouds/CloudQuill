@@ -1,0 +1,10 @@
+{
+  "id": "cloudquill",
+  "name": "Cloudquill",
+  "version": "0.8.0",
+  "minAppVersion": "1.5.0",
+  "description": "Plan and write books and talks: chapters, outlines, slides, a cross-referenced wiki shared across a series, and EPUB, PDF, PowerPoint and HTML export.",
+  "author": "Stacy Cashmore",
+  "isDesktopOnly": false,
+  "authorUrl": "https://stacy-clouds.net"
+}

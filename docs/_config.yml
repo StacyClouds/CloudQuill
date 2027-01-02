@@ -1,0 +1,23 @@
+# GitHub Pages builds this folder with Jekyll.
+# Settings → Pages → Deploy from a branch → main, /docs.
+# For your own domain, add a file docs/CNAME holding just the domain name.
+title: Cloudquill
+description: Plan and write a book in Obsidian, on every device.
+author: Stacy Cashmore
+url: ""
+theme: minima
+minima:
+  social_links:
+    - { platform: github, user_url: "https://github.com/" }
+header_pages:
+  - install.md
+  - guide.md
+  - wiki-and-series.md
+  - linking.md
+  - non-fiction.md
+  - technical.md
+  - diagrams-and-maths.md
+  - talks.md
+  - export.md
+  - faq.md
+  - changelog.md
