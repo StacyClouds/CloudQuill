@@ -27,6 +27,14 @@ export const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(
 export const notices = []
 export class Notice { constructor(m) { this.m = m; notices.push(m) } hide() {} setMessage(m) { this.m = m } }
 
+/** Letters in order, not necessarily together; closer together scores higher. */
+export const prepareFuzzySearch = query => text => {
+  const q = query.toLowerCase().replace(/\s+/g, ''), t = text.toLowerCase()
+  let at = -1, score = 0
+  for (const c of q) { const n = t.indexOf(c, at + 1); if (n < 0) return null; score -= at < 0 ? n * 0.1 : n - at - 1; at = n }
+  return { score, matches: [] }
+}
+
 export class TAbstractFile { constructor(path, parent) { this.path = path; this.name = path.split('/').pop(); this.parent = parent } }
 export class TFolder extends TAbstractFile { children = []; isRoot() { return this.path === '' } }
 export class TFile extends TAbstractFile {
@@ -47,7 +55,7 @@ class Events {
 }
 
 class Vault extends Events {
-  root = new TFolder('', null); files = new Map([['', this.root]]); data = new Map()
+  config = {}; root = new TFolder('', null); files = new Map([['', this.root]]); data = new Map()
   constructor(app) { super(); this.app = app }
   getAbstractFileByPath(p) { return this.files.get(normalizePath(p)) ?? null }
   getRoot() { return this.root }
@@ -67,6 +75,7 @@ class Vault extends Events {
   async readBinary(f) { const d = this.data.get(f.path); return (typeof d === 'string' ? new TextEncoder().encode(d) : d).slice().buffer }
   set(f, value) { this.data.set(f.path, value); f.stat = { ...f.stat, mtime: f.stat.mtime + 1, size: value.length ?? value.byteLength }; this.trigger('modify', f); this.app.metadataCache.update(f) }
   async modify(f, text) { this.set(f, text) }
+  async process(f, fn) { const text = fn(this.data.get(f.path)); this.set(f, text); return text }
   async modifyBinary(f, data) { this.set(f, new Uint8Array(data).slice()) }
   async trash(f) {
     for (const c of [...(f.children ?? [])]) await this.trash(c)
@@ -91,14 +100,19 @@ class MetadataCache extends Events {
   update(f) {
     if (f.extension !== 'md') return
     const text = this.app.vault.data.get(f.path), m = FM.exec(text)
-    this.caches.set(f.path, { frontmatter: m ? YAML.parse(m[1]) ?? {} : undefined })
+    // Properties being typed may not parse yet. Obsidian shows none until they do.
+    let frontmatter
+    try { frontmatter = m ? YAML.parse(m[1]) ?? {} : undefined } catch {}
+    this.caches.set(f.path, { frontmatter })
     clearTimeout(this.t); this.t = setTimeout(() => this.resolveAll(), 30)
   }
   resolveAll() {
     this.resolvedLinks = {}
     for (const f of this.app.vault.getMarkdownFiles()) {
       const links = (this.resolvedLinks[f.path] = {})
-      for (const [, target] of this.app.vault.data.get(f.path).matchAll(/\[\[([^\]|#]+)/g)) {
+      const text = this.app.vault.data.get(f.path)
+      const targets = [...text.matchAll(/\[\[([^\]|#\\]+)/g)].map(x => x[1]).concat([...text.matchAll(/\]\(([^)\s]+\.md)\)/g)].map(x => decodeURI(x[1])))
+      for (const target of targets) {
         const t = this.getFirstLinkpathDest(target.trim(), f.path); if (t) links[t.path] = (links[t.path] ?? 0) + 1
       }
     }
@@ -108,6 +122,14 @@ class MetadataCache extends Events {
 
 class FileManager {
   constructor(app) { this.app = app }
+  /** Follows the vault's link settings, as Obsidian does: wikilinks with the shortest path, or Markdown links. */
+  generateMarkdownLink(file, sourcePath, subpath = '', alias = '') {
+    const md = file.extension === 'md'
+    if (this.app.vault.config.useMarkdownLinks) return `[${alias || file.basename}](${encodeURI(file.path)}${subpath})`
+    const unique = this.app.vault.getFiles().filter(f => f.name === file.name).length === 1
+    const name = (unique ? (md ? file.basename : file.name) : md ? file.path.slice(0, -3) : file.path) + subpath
+    return `[[${name}${alias && alias !== name ? '|' + alias : ''}]]`
+  }
   async renameFile(f, path) {
     const { vault, metadataCache } = this.app, old = f.path, data = vault.data.get(old), cache = metadataCache.caches.get(old)
     vault.files.delete(old); vault.data.delete(old); metadataCache.caches.delete(old)
@@ -137,14 +159,77 @@ export class WorkspaceLeaf {
 }
 
 class Workspace extends Events {
-  opened = []; leaves = []
+  opened = []; leaves = []; editorSuggests = []; activeFile = null
   constructor(app) { super(); this.app = app }
+  getActiveFile() { return this.activeFile }
+  /** Opens a note for writing, over the top of everything, as a phone does. */
+  openEditor(path) { this.closeEditor(); this.activeFile = this.app.vault.getAbstractFileByPath(path); this.pane = new EditorPane(this.app, this.activeFile); return this.pane }
+  closeEditor() { this.pane?.close(); this.pane = null }
   getLeavesOfType(t) { return this.leaves.filter(l => l.view?.getViewType() === t) }
   getRightLeaf() { const l = new WorkspaceLeaf(this, 'right'); this.leaves.push(l); return l }
   getLeaf(kind) { if (kind === 'tab') { const l = new WorkspaceLeaf(this, 'main'); this.leaves.push(l); return l } return new WorkspaceLeaf(this, 'editor') }
   async revealLeaf() {}
   requestSaveLayout() {}
 }
+
+/** The parts of Obsidian's Editor the plugin uses, over a textarea. */
+export class Editor {
+  constructor(el, changed) { this.el = el; this.changed = changed }
+  getValue() { return this.el.value }
+  getLine(n) { return this.el.value.split('\n')[n] }
+  offsetToPos(o) { const lines = this.el.value.slice(0, o).split('\n'); return { line: lines.length - 1, ch: lines.at(-1).length } }
+  posToOffset({ line, ch }) { return this.el.value.split('\n').slice(0, line).reduce((n, l) => n + l.length + 1, 0) + ch }
+  getCursor(which = 'head') { return this.offsetToPos(which === 'from' || which === 'anchor' ? this.el.selectionStart : this.el.selectionEnd) }
+  setCursor(pos) { const o = this.posToOffset(pos); this.el.setSelectionRange(o, o) }
+  setSelection(a, b) { this.el.setSelectionRange(this.posToOffset(a), this.posToOffset(b)) }
+  getRange(from, to) { return this.el.value.slice(this.posToOffset(from), this.posToOffset(to)) }
+  getSelection() { return this.el.value.slice(this.el.selectionStart, this.el.selectionEnd) }
+  replaceRange(text, from, to = from) { this.el.setRangeText(text, this.posToOffset(from), this.posToOffset(to), 'end'); this.changed() }
+  focus() { this.el.focus() }
+}
+
+class EditorPane {
+  constructor(app, file) {
+    this.app = app; this.file = file
+    this.host = document.body.createDiv({ cls: 'editor-pane' })
+    const el = this.host.createEl('textarea', { attr: { 'aria-label': 'Note' } })
+    el.value = app.vault.data.get(file.path)
+    this.editor = new Editor(el, () => app.vault.set(file, el.value))
+    el.addEventListener('input', () => { this.editor.changed(); void this.suggest() })
+    el.addEventListener('keydown', e => e.key === 'Escape' && this.popup?.remove())
+    el.addEventListener('contextmenu', e => { e.preventDefault(); this.menu() })
+  }
+  async suggest() {
+    this.popup?.remove()
+    for (const s of this.app.workspace.editorSuggests) {
+      const info = s.onTrigger(this.editor.getCursor(), this.editor, this.file)
+      if (!info) continue
+      s.context = { ...info, editor: this.editor, file: this.file }
+      const values = await s.getSuggestions(s.context)
+      if (!values.length) continue
+      const popup = this.popup = this.host.createDiv({ cls: 'suggestion-container', attr: { role: 'listbox' } })
+      for (const v of values) {
+        const item = popup.createDiv({ cls: 'suggestion-item', attr: { role: 'option' } })
+        s.renderSuggestion(v, item)
+        item.onclick = e => { popup.remove(); s.selectSuggestion(v, e) }
+      }
+      return
+    }
+  }
+  menu() {
+    const menu = this.host.createDiv({ cls: 'menu', attr: { role: 'menu' } })
+    this.app.workspace.trigger('editor-menu', {
+      addItem(fn) {
+        const el = menu.createEl('button', { attr: { role: 'menuitem' } })
+        const item = { setTitle(t) { el.textContent = t; return item }, setIcon(i) { el.dataset.icon = i; return item }, onClick(f) { el.onclick = e => { menu.remove(); f(e) }; return item } }
+        fn(item); return this
+      },
+    }, this.editor, { file: this.file })
+  }
+  close() { this.host.remove() }
+}
+
+export class EditorSuggest { context = null; constructor(app) { this.app = app } }
 
 export class App {
   views = {}
@@ -162,6 +247,7 @@ export class Plugin extends Component {
   addCommand(c) { this.commands[c.id] = c; return c }
   registerView(type, make) { this.app.views[type] = make }
   addRibbonIcon(icon, title, fn) { const b = document.getElementById('ribbon').createEl('button', { text: title }); b.onclick = fn; return b }
+  registerEditorSuggest(s) { this.app.workspace.editorSuggests.push(s) }
   addSettingTab(t) { this.settingTab = t }
   async loadData() { return this.saved }
   async saveData(d) { this.saved = d }
@@ -187,6 +273,21 @@ export class Modal {
   }
   open() { document.body.append(this.modalEl); this.onOpen?.() }
   close() { this.onClose?.(); this.modalEl.remove() }
+}
+
+export class SuggestModal extends Modal {
+  constructor(app) { super(app); this.inputEl = this.contentEl.createEl('input', { attr: { type: 'text', 'aria-label': 'Find' } }); this.resultContainerEl = this.contentEl.createDiv({ cls: 'prompt-results' }) }
+  setPlaceholder(p) { this.inputEl.placeholder = p }
+  open() { super.open(); this.inputEl.oninput = () => void this.fill(); this.inputEl.focus(); void this.fill() }
+  async fill() {
+    const values = await this.getSuggestions(this.inputEl.value)
+    this.resultContainerEl.replaceChildren()
+    for (const v of values) {
+      const item = this.resultContainerEl.createDiv({ cls: 'suggestion-item', attr: { role: 'option' } })
+      this.renderSuggestion(v, item)
+      item.onclick = e => { this.close(); this.onChooseSuggestion(v, e) }
+    }
+  }
 }
 
 export class PluginSettingTab { constructor(app, plugin) { this.app = app; this.plugin = plugin; this.containerEl = document.createElement('div') } }

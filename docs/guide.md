@@ -50,6 +50,10 @@ For fiction this is the story arc: beats, each with an `act` and the `chapter` i
 
 Books made before version 0.4 count as fiction. To change one, set `type` in `Book.md` to `non-fiction` or `technical`.
 
+## Wiki and linking
+
+The **Wiki** holds your people, places and other entries: see [Wiki and series](wiki-and-series.md). To link words in your chapters, notes and slides to them, see [Linking](linking.md).
+
 ## Notes and artwork
 
 **Notes** is for research and ideas. In **Artwork**, **Add images** takes pictures from your device. **Use as cover** sets the book's cover. Put an image in a chapter with `![[name.jpg]]`.

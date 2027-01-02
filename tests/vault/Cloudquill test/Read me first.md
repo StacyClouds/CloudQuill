@@ -42,4 +42,10 @@ This folder has three books for testing:
 13. In **Keeping the light**, slides 7 and 8 have a formula and a diagram. Check them in PowerPoint and in the HTML slides.
 14. On your phone, run **Cloudquill: Check maths and diagrams on this device** from the command palette, and tell me what it says.
 
+## Linking
+15. In *The Lighthouse Keeper*, open any chapter, type `@` at the start of a word and pick an entry. Try an alias, such as `@the isl`, and **Create new wiki entry** at the bottom of the list.
+16. Select a few words, then run **Cloudquill: Link selection to wiki entry** (also in the right-click or long-press menu). The words stay as you wrote them.
+17. In the **Wiki** tab, tap the magnifying glass on **Varra**. It lists the places that mention it without a link, including "the island". Tick some and choose **Link selected**, then try **Link all in this book**.
+18. Open Varra's backlinks or the graph: every place you linked shows up.
+
 Delete this whole folder when you're done.

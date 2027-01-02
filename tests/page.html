@@ -7,6 +7,11 @@ body { --size-2-2: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-4-4: 16px; --i
 button, select, input { font: inherit; border: 1px solid #ccc; border-radius: 6px; background: #fff; padding: 4px 10px; }
 .mod-cta { background: var(--interactive-accent); color: #fff; border-color: transparent; }
 .modal { position: fixed; inset: 20% 5% auto; background: #fff; border: 1px solid #ccc; padding: 16px; box-shadow: 0 8px 30px #0003; }
+.editor-pane { position: fixed; inset: 0; background: #fff; display: flex; flex-direction: column; padding: 8px }
+.editor-pane textarea { flex: none; height: 30vh; font: inherit }
+.suggestion-container, .menu, .prompt-results { max-height: 45vh; overflow: auto; border: 1px solid #ccc }
+.suggestion-item { padding: 8px; min-height: 28px; cursor: pointer }
+.modal { max-height: 70vh; overflow: auto; inset: 5% 3% auto !important }
 #ribbon { display: none } #right:empty, #main:empty { display: none } #right, #main { height: 100vh; overflow: auto } .view-content { overflow: auto }
 </style><link rel="stylesheet" href="/styles.css"></head>
 <body><div id="ribbon"></div><div id="right"></div><div id="main"></div><script src="/harness.js"></script></body></html>

@@ -12,6 +12,7 @@ Everything stays as ordinary Markdown notes in your own vault. There's no accoun
 - **Chapters** in order, each with a status and a word count.
 - **A story arc** of beats, grouped by act and linked to chapters.
 - **A wiki** of people, places, events, technology, sources and anything else, all cross-referenced.
+- [**Linking as you write**](linking.md), and finding the mentions you missed.
 - **Series**: books in a series share one wiki, so you can track a character across every book.
 - **Notes, artwork and a cover.**
 - **EPUB and PDF export** on every device, phones included.

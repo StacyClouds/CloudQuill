@@ -14,6 +14,8 @@ Link anything to anything with `[[Name]]`:
 - entries to each other, in the text or in `related`
 - notes to chapters and entries
 
+Cloudquill can write these links for you as you type, and find the ones you missed: see [Linking](linking.md).
+
 `aliases` let one entry answer to several names, so `[[Captain Vos]]` can reach **Mira Vos**.
 
 Each entry shows the chapters it appears in and how many other entries and notes mention it. Tap the link button to see all of them and open any one. Search covers names, aliases and types, and the buttons above the list filter by type.

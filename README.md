@@ -8,6 +8,7 @@ Cloudquill keeps everything as ordinary Markdown notes in your vault, so your bo
 - **Chapters**: put them in order, give each a status, and see the word count.
 - **Arc**: story beats grouped by act and linked to chapters.
 - **Wiki**: people, places, events, technology, sources and any type you add, all linked to each other and to your chapters.
+- **Linking**: type `@` to link an entry as you write, link words you have already written, and find mentions you missed. See [Linking](docs/linking.md).
 - **Series**: books in a series share one wiki, and each entry shows where it appears across every book.
 - **Notes and artwork**: research notes, images and a cover.
 - **Export**: EPUB and PDF, made on the device itself, so it works on a phone too.
@@ -59,7 +60,7 @@ npm test               # typecheck, build and browser tests (set CHROME to a Chr
 python3 -m pip install epubcheck && python3 scripts/check-epub.py
 ```
 
-The browser tests drive the plugin against a small stand-in for Obsidian's API in `tests/obsidian-mock.js`. Types are checked against the real `obsidian` package. `tests/vault` holds three test books, which you can also copy into a vault to try by hand.
+The browser tests drive the plugin against a small stand-in for Obsidian's API in `tests/obsidian-mock.js`. Types are checked against the real `obsidian` package. `tests/vault` holds the test books, which you can also copy into a vault to try by hand.
 
 ### Releasing
 

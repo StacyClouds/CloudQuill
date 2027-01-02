@@ -12,4 +12,4 @@ Her father's coat still hung on the hook. She did not touch it. %%Should she tou
 
 Below her, the whole of [[Varra]] lay grey and flat, the tide pulled so far out that the old wreck showed its ribs. **Four hours**, the note on the wall said. Wind it every four hours, or the light stands still.
 
-She set the alarm clock and began to wind.
+She set the alarm clock and began to wind. Nobody came to Varra in winter unless they had to.

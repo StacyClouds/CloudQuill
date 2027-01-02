@@ -4,6 +4,7 @@ import {
   ORDERED, WIKI_TYPES, PROJECT_TYPES, sectionsFor, type Area, type Book, type ProjectType, type Section,
 } from './book'
 import { exportBook, exportTalk } from './exporting'
+import { MentionsModal } from './linking'
 import type Cloudquill from './main'
 
 export const VIEW_TYPE = 'cloudquill'
@@ -255,6 +256,7 @@ export class BookView extends ItemView {
     this.button(top, 'New entry', 'plus', () => new EntryModal(this.app, types, this.wikiFilter === 'all' ? 'person' : this.wikiFilter, book.series?.title, async (name, type, scope) => {
       this.openNote(await createItem(this.app, book, 'wiki', name, type, scope))
     }).open(), true)
+    if (entries.length) this.button(top, 'Find unlinked mentions', 'search', () => new MentionsModal(this.app, book).open())
     if (!entries.length) {
       el.createEl('p', { cls: 'cloudquill-muted', text: 'No entries yet. Make one for each person, place, event, technology or source, then link them with [[Name]] from chapters, notes and other entries.' })
       return
@@ -292,6 +294,7 @@ export class BookView extends ItemView {
       text.createDiv({ cls: 'cloudquill-muted', text: meta.join(' · ') })
       const aliases = Array.isArray(fm.aliases) ? fm.aliases.join(' ') : String(fm.aliases ?? '')
       rows.push([li, `${file.basename} ${aliases} ${type}`.toLowerCase(), file])
+      this.iconButton(li, 'search', `Find unlinked mentions of ${file.basename}`, () => new MentionsModal(this.app, book, file.path).open())
       this.crossRefs(ul, li, book, file)
     }
     const apply = () => {
@@ -423,12 +426,12 @@ export class NameModal extends Modal {
   onClose() { this.contentEl.empty() }
 }
 
-class EntryModal extends Modal {
+export class EntryModal extends Modal {
   constructor(app: App, private types: string[], private type: string, private series: string | undefined,
-    private done: (name: string, type: string, scope: 'series' | 'book') => Promise<unknown>) { super(app) }
+    private done: (name: string, type: string, scope: 'series' | 'book') => Promise<unknown>, private start = '') { super(app) }
   onOpen() {
     this.titleEl.setText('New wiki entry')
-    let name = '', type = this.type, scope: 'series' | 'book' = this.series ? 'series' : 'book'
+    let name = this.start, type = this.type, scope: 'series' | 'book' = this.series ? 'series' : 'book'
     const submit = async () => {
       if (!name.trim()) return
       try { await this.done(name.trim(), type, scope); this.close() } catch (e) { new Notice(e instanceof Error ? e.message : String(e)) }
@@ -436,6 +439,7 @@ class EntryModal extends Modal {
     new Setting(this.contentEl).setName('Name').addText(t => {
       t.onChange(v => { name = v })
       t.inputEl.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); void submit() } })
+      t.setValue(name)
       window.setTimeout(() => t.inputEl.focus(), 50)
     })
     new Setting(this.contentEl).setName('Type').addDropdown(d => {

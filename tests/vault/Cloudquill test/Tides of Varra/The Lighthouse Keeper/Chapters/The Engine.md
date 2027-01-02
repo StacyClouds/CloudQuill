@@ -8,7 +8,7 @@ By the third night Mira knew every sound the engine made. The click before the t
 
 ![[map-of-varra.png]]
 
-She traced the shipping lane on her father's map with one finger. The *Halcyon* would pass the point on Thursday, if the weather held.
+She traced the shipping lane on her father's map with one finger. The *Halcyon* would pass the point on Thursday, if the weather held. Nothing else stood between the ship and the island.
 
 ***
 

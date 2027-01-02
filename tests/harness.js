@@ -9,4 +9,8 @@ window.boot = async (mobile) => {
   await plugin.onload()
   Object.assign(window, { app, plugin, notices })
 }
+window.run = id => {
+  const command = window.plugin.commands[id], { pane, activeFile } = window.app.workspace
+  return command.editorCallback ? command.editorCallback(pane.editor, { file: activeFile }) : command.callback()
+}
 window.bytes = async path => { const d = window.app.vault.data.get(path); let s = ''; for (const b of d) s += String.fromCharCode(b); return btoa(s) }

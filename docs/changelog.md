@@ -6,6 +6,14 @@ permalink: /changelog/
 
 Each release on GitHub lists its changes. The highlights:
 
+## 0.8.0
+- Type `@` to link a wiki entry while writing, or to create one.
+- Link selection to wiki entry, from the command palette or the editor menu.
+- Find unlinked mentions of your entries, and link the ones you choose.
+- New talks keep their main note in `Talk.md`.
+- Change a project's type, or remove a project, from its Overview.
+- Fixed: the Cloudquill side bar in Obsidian.
+
 ## 0.7.0
 - Mermaid diagrams in every export, with optional numbered captions.
 - Maths: MathML in EPUB and HTML slides, vector formulas in PDF and PowerPoint.

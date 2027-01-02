@@ -1,6 +1,6 @@
 ---
 type: "place"
-aliases: [the storm coast]
+aliases: [the storm coast, the island]
 related: []
 ---
 
